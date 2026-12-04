@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Darija Verb Conjugator · مصرّف الأفعال بالدارجة</title>
+<style>
+  :root {
+    --bg: #fafaf7; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66;
+    --line: #e4e2db; --accent: #b3261e; --accent-soft: #fbe9e7; --head: #f3f1ea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --panel: #1e1e1c; --text: #ecebe6; --muted: #a3a29b;
+            --line: #33322f; --accent: #f2867d; --accent-soft: #3a2220; --head: #262624; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, "Segoe UI", "Noto Naskh Arabic", "Noto Sans Arabic", Tahoma, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; direction: ltr; text-align: right; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  .tab { background: none; border: 0; padding: 8px 14px; font: inherit; color: var(--muted); cursor: pointer;
+         border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab[aria-selected="true"] { color: var(--accent); border-color: var(--accent); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  input[type=text] { font: inherit; font-size: 1.2rem; padding: 8px 12px; border: 1px solid var(--line);
+         border-radius: 8px; background: var(--bg); color: var(--text); width: 220px; max-width: 100%; }
+  button.go { font: inherit; padding: 8px 18px; border: 0; border-radius: 8px; background: var(--accent);
+         color: #fff; cursor: pointer; }
+  label.chk { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+  .examples { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .examples button { font: inherit; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px;
+         background: var(--bg); color: var(--text); cursor: pointer; }
+  .info { margin: 18px 0 10px; }
+  .info h2 { margin: 0; font-size: 1.4rem; }
+  .tag { font-size: .85rem; background: var(--head); border: 1px solid var(--line); padding: 1px 8px;
+         border-radius: 6px; direction: ltr; display: inline-block; margin-inline-start: 8px; }
+  .gloss { color: var(--muted); direction: ltr; display: inline-block; margin-inline-start: 8px; }
+  .warn { background: var(--accent-soft); border-radius: 8px; padding: 8px 12px; margin-top: 8px; }
+  .parts { color: var(--muted); margin-top: 6px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 720px; background: var(--panel); }
+  th, td { border: 1px solid var(--line); padding: 7px 10px; text-align: right; white-space: nowrap; }
+  th { background: var(--head); font-weight: 600; }
+  td.pron { color: var(--muted); }
+  td.form { font-size: 1.08rem; }
+  .hidden { display: none; }
+  footer { color: var(--muted); font-size: .9rem; margin-top: 28px; direction: ltr; text-align: left; }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>مصرّف الأفعال بالدارجة · Darija Verb Conjugator</h1>
+  <p class="sub">Type a verb in Arabic script as the past tense, "he" form (كتب، قال، مشا). <span id="count"></span></p>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-tab="conj">تصريف · Conjugate</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="ana">تحليل · Analyze a form</button>
+  </div>
+
+  <section id="conj" class="panel">
+    <div class="row">
+      <input id="verb" type="text" value="كتب" aria-label="Verb" autocomplete="off">
+      <button class="go" id="goConj">صرّف</button>
+      <label class="chk"><input type="checkbox" id="neg"> النفي (ما…ش)</label>
+    </div>
+    <div class="examples" id="examples"></div>
+  </section>
+  <div id="result"></div>
+
+  <section id="ana" class="panel hidden">
+    <div class="row">
+      <input id="form" type="text" value="كيقولو" aria-label="Form" autocomplete="off">
+      <button class="go" id="goAna">حلّل</button>
+    </div>
+    <div id="anaOut" class="info"></div>
+  </section>
+
+  <footer>Rule-based. Runs the <a href="https://github.com/assoudi-typica-ai/darija-conjugator">darija-conjugator</a> Python package in your browser. Code: MIT · Lexicon: CC BY 4.0 · Hicham Assoudi</footer>
+</main>
+<script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
+<script>
+  // The page runs the darija_conj Python package itself (the same code as on GitHub)
+  // inside the browser with Pyodide. manifest.json lists the package files to load.
+  const EXAMPLES = ["كتب", "قال", "مشا", "حط", "سافر", "كلا", "جا", "تكلم", "قرا", "ختار", "بغا", "شاف"];
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  let py = null, META = null;
+
+  async function boot() {
+    const status = document.getElementById("result");
+    status.innerHTML = '<p class="info">⏳ جاري التحميل · Loading…</p>';
+    py = await loadPyodide();
+    const manifest = await (await fetch("manifest.json")).json();
+    for (const f of manifest.files) {
+      const text = await (await fetch(f)).text();
+      const dir = f.split("/").slice(0, -1).join("/");
+      if (dir) py.FS.mkdirTree(dir);
+      py.FS.writeFile(f, text);
+    }
+    py.runPython(`
+import json, sys
+sys.path.insert(0, ".")
+import darija_conj as dc
+from darija_conj.core import TENSE_LABELS
+
+def _meta():
+    return json.dumps({"persons": dc.PERSONS, "tenses": dc.TENSES, "pronouns": dc.PRONOUNS,
+                       "labels": TENSE_LABELS, "count": len(dc.lexicon()), "version": dc.__version__},
+                      ensure_ascii=False)
+
+def _table(verb, negative):
+    return json.dumps(dc.conjugate_all(verb, negative=negative).to_dict(), ensure_ascii=False)
+
+def _analyze(form):
+    return json.dumps(dc.analyze(form), ensure_ascii=False)
+`);
+    META = JSON.parse(py.globals.get("_meta")());
+    document.getElementById("count").textContent =
+      `${META.count} verbs in the lexicon; other verbs are conjugated from their spelling. (v${META.version})`;
+    render();
+  }
+
+  function render() {
+    if (!py) return;
+    const v = document.getElementById("verb").value;
+    const out = document.getElementById("result");
+    let t;
+    try { t = JSON.parse(py.globals.get("_table")(v, document.getElementById("neg").checked)); }
+    catch (e) { out.innerHTML = ""; return; }
+    let h = `<div class="info"><h2>${esc(t.lemma)}<span class="tag">${t.pattern}</span>${t.gloss_en ? `<span class="gloss">${esc(t.gloss_en)}</span>` : ""}</h2>`;
+    if (!t.in_lexicon) h += `<div class="warn">هاد الفعل ماكاينش فالقاموس: النوع تخمّن من الكتابة، عافاك تأكد · Not in the lexicon: type guessed from spelling, please check.</div>`;
+    const p = t.participles;
+    if (p.active || p.passive) h += `<div class="parts">${p.active ? "اسم الفاعل: " + p.active.join(" / ") : ""}${p.passive ? " &nbsp;·&nbsp; اسم المفعول: " + p.passive.join(" / ") : ""}</div>`;
+    h += `</div><div class="tablewrap"><table><thead><tr><th></th>`;
+    for (const tense of META.tenses) h += `<th>${esc(META.labels[tense])}</th>`;
+    h += `</tr></thead><tbody>`;
+    for (const per of META.persons) {
+      h += `<tr><td class="pron">${META.pronouns[per]}</td>`;
+      for (const tense of META.tenses) h += `<td class="form">${esc(t.tenses[tense][per] || "")}</td>`;
+      h += `</tr>`;
+    }
+    out.innerHTML = h + `</tbody></table></div>`;
+  }
+
+  function renderAna() {
+    if (!py) return;
+    const res = JSON.parse(py.globals.get("_analyze")(document.getElementById("form").value));
+    const out = document.getElementById("anaOut");
+    if (!res.length) { out.textContent = "ما لقيت والو · No analysis found (the verb may be missing from the lexicon)."; return; }
+    out.innerHTML = `<div class="tablewrap"><table><thead><tr><th>الفعل</th><th>الزمن</th><th>الضمير</th><th>النوع</th></tr></thead><tbody>` +
+      res.map((r) => `<tr><td class="form">${esc(r.lemma)}</td><td>${esc(META.labels[r.tense] || r.tense)}${r.negative ? " (منفي)" : ""}</td><td>${META.pronouns[r.person] || r.person}</td><td>${r.pattern}</td></tr>`).join("") +
+      `</tbody></table></div>`;
+  }
+
+  document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((x) => x.setAttribute("aria-selected", x === b));
+    const conj = b.dataset.tab === "conj";
+    document.getElementById("conj").classList.toggle("hidden", !conj);
+    document.getElementById("result").classList.toggle("hidden", !conj);
+    document.getElementById("ana").classList.toggle("hidden", conj);
+    if (!conj) renderAna();
+  }));
+  document.getElementById("goConj").onclick = render;
+  document.getElementById("neg").onchange = render;
+  document.getElementById("verb").addEventListener("keydown", (e) => { if (e.key === "Enter") render(); });
+  document.getElementById("goAna").onclick = renderAna;
+  document.getElementById("form").addEventListener("keydown", (e) => { if (e.key === "Enter") renderAna(); });
+  const ex = document.getElementById("examples");
+  for (const v of EXAMPLES) {
+    const b = document.createElement("button"); b.textContent = v;
+    b.onclick = () => { document.getElementById("verb").value = v; render(); };
+    ex.appendChild(b);
+  }
+  boot().catch((e) => { document.getElementById("result").innerHTML = `<div class="warn">Loading failed: ${esc(e)}</div>`; });
+</script>
+</body>
+</html>

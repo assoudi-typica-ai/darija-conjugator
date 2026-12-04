@@ -1,0 +1,49 @@
+name: deploy-space
+# Rebuilds the Hugging Face Space from this repository on every push to main,
+# so the online demo always runs exactly the code on GitHub.
+# Setup (once): repository Settings → Secrets and variables → Actions
+#   - secret   HF_TOKEN  : a Hugging Face token with write access to the Space
+#   - variable HF_SPACE  : optional, defaults to TypicaAI/darija-conjugator
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install huggingface_hub
+      - run: python scripts/build_space.py build/space
+      - name: Upload to the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE || 'TypicaAI/darija-conjugator' }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then echo "HF_TOKEN secret not set, skipping deploy"; exit 0; fi
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+          HfApi(token=os.environ["HF_TOKEN"]).upload_folder(
+              folder_path="build/space",
+              repo_id=os.environ["HF_SPACE"],
+              repo_type="space",
+              delete_patterns="*",
+              commit_message=f"Deploy {os.environ['GITHUB_SHA'][:7]} from GitHub",
+          )
+          PY
