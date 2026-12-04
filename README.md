@@ -17,7 +17,7 @@ Conjugate **Moroccan Darija** verbs in **Arabic script**, from Python, the comma
 pip install git+https://github.com/assoudi-typica-ai/darija-conjugator.git
 ```
 
-No dependencies. Python 3.8+.
+No dependencies. Python 3.9+.
 
 ## Use from Python
 
