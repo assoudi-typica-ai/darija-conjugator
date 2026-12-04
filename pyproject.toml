@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "darija-conjugator"
-version = "0.1.0"
+version = "0.2.0"
 description = "Conjugate Moroccan Darija verbs in Arabic script: past, present, future, imperative, participles, negation."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -21,6 +21,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest"]
+pos = ["transformers>=4.40", "torch"]
 
 [project.scripts]
 darija-conj = "darija_conj.cli:main"

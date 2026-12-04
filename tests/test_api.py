@@ -64,7 +64,7 @@ def test_errors():
 
 def test_analyze_roundtrip():
     res = analyze("كيقولو")
-    assert {"lemma": "قال", "pattern": "hollow", "tense": "present", "person": "3p", "negative": False} in res
+    assert {"lemma": "قال", "pattern": "hollow", "tense": "present", "person": "3p", "negative": False, "in_lexicon": True} in res
     assert any(r["lemma"] == "كتب" and r["negative"] for r in analyze("ماكتبتش"))
     assert any(r["tense"] == "active_participle" for r in analyze("كاتب"))
 
@@ -83,3 +83,22 @@ def test_cli(capsys):
     assert "قال" in capsys.readouterr().out
     assert main(["كتب", "--json", "-t", "present"]) == 0
     assert json.loads(capsys.readouterr().out)["tenses"]["present"]["1s"] == "كنكتب"
+
+
+@pytest.mark.parametrize(
+    "form,lemma,tense,person,negative",
+    [
+        ("كيزغرتو", "زغرت", "present", "3p", False),
+        ("زغرتت", "زغرت", "past", "1s", False),
+        ("ماكيزغرتش", "زغرت", "present", "3ms", True),
+        ("كيدهنو", "دهن", "present", "3p", False),
+        ("دهنات", "دهن", "past", "3fs", False),
+        ("كيشوطو", "شاط", "present", "3p", False),
+    ],
+)
+def test_guess_unknown_verbs(form, lemma, tense, person, negative):
+    assert analyze(form) == []  # not in the lexicon
+    best = analyze(form, guess=True)[0]
+    assert (best["lemma"], best["tense"], best["person"], best["negative"], best["in_lexicon"]) == (
+        lemma, tense, person, negative, False,
+    )

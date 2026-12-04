@@ -324,7 +324,11 @@ def conjugate(
     >>> conjugate("شرب", "past", "3p", negative=True)
     'ماشربوش'
     """
-    verb = get_verb(lemma, pattern)
+    return conjugate_verb(get_verb(lemma, pattern), tense, person, negative)
+
+
+def conjugate_verb(verb: Verb, tense: str, person: str, negative: bool = False) -> str:
+    """Like :func:`conjugate`, for a :class:`Verb` object (e.g. one not in the lexicon)."""
     if tense not in TENSES:
         raise ValueError(f"unknown tense {tense!r}; choose from {TENSES}")
     if person not in PERSONS:
@@ -421,17 +425,20 @@ class Table:
 
 
 def conjugate_all(
-    lemma: str,
+    lemma,
     tenses: Optional[List[str]] = None,
     negative: bool = False,
     pattern: Optional[str] = None,
 ) -> Table:
-    """Full table for a verb: every requested tense × person, plus participles."""
-    verb = get_verb(lemma, pattern)
+    """Full table for a verb: every requested tense × person, plus participles.
+
+    ``lemma`` is a verb string, or a :class:`Verb` object.
+    """
+    verb = lemma if isinstance(lemma, Verb) else get_verb(lemma, pattern)
     table = Table(verb.lemma, verb.pattern, verb.gloss_en, verb.in_lexicon, negative)
     for tense in tenses or TENSES:
         persons = IMPERATIVE_PERSONS if tense == "imperative" else PERSONS
-        table.tenses[tense] = {p: conjugate(verb.lemma, tense, p, negative, verb.pattern) for p in persons}
+        table.tenses[tense] = {p: conjugate_verb(verb, tense, p, negative) for p in persons}
     table.participles = participles(verb)
     return table
 
@@ -443,23 +450,133 @@ def _reverse_index() -> Dict[str, List[dict]]:
         for neg in (False, True):
             table = conjugate_all(verb.lemma, negative=neg, pattern=verb.pattern)
             for row in table.to_rows():
-                index.setdefault(row["form"], []).append(
-                    {k: row[k] for k in ("lemma", "pattern", "tense", "person", "negative")}
-                )
+                entry = {k: row[k] for k in ("lemma", "pattern", "tense", "person", "negative")}
+                entry["in_lexicon"] = True
+                index.setdefault(row["form"], []).append(entry)
         for kind, forms in table.participles.items():
             if forms:
                 for form, label in zip(forms, ("ms", "fs", "p")):
                     index.setdefault(form, []).append(
-                        {"lemma": verb.lemma, "pattern": verb.pattern, "tense": f"{kind}_participle", "person": label, "negative": False}
+                        {"lemma": verb.lemma, "pattern": verb.pattern, "tense": f"{kind}_participle", "person": label, "negative": False, "in_lexicon": True}
                     )
     return index
 
 
-def analyze(form: str) -> List[dict]:
-    """Find which lexicon verb(s), tense(s) and person(s) produce ``form``.
+def analyze(form: str, guess: bool = False) -> List[dict]:
+    """Find which verb(s), tense(s) and person(s) produce ``form``.
+
+    Looks the form up among all forms of the lexicon verbs. With ``guess=True``,
+    a form that matches no lexicon verb is analysed by rule: candidate lemmas
+    are built by stripping prefixes/suffixes, and a candidate is kept only if
+    conjugating it reproduces ``form`` exactly. Guessed results have
+    ``in_lexicon=False``.
 
     >>> analyze("كيقولو")[0]["lemma"]
     'قال'
+    >>> analyze("كيزغرتو", guess=True)[0]["lemma"]
+    'زغرت'
     """
     form = normalize(form)
-    return list(_reverse_index().get(form, []))
+    found = list(_reverse_index().get(form, []))
+    if found or not guess:
+        return found
+    return guess_analyses(form)
+
+
+_PREFIXES = ("كن", "كت", "كي", "ن", "ت", "ي", "")
+_SUFFIXES = ("يتي", "يتو", "ينا", "يت", "تي", "تو", "نا", "ات", "او", "ت", "و", "ي", "ا", "")
+
+
+def _candidate_lemmas(core: str) -> set:
+    """Possible lemmas for an affix-stripped stem, by verb shape."""
+    cands = set()
+    for pre in _PREFIXES:
+        if not core.startswith(pre):
+            continue
+        rest = core[len(pre):]
+        for suf in _SUFFIXES:
+            if suf and not rest.endswith(suf):
+                continue
+            stem = rest[: len(rest) - len(suf)] if suf else rest
+            if len(stem) < 2:
+                continue
+            cands.add(stem)  # كتب، حط، سافر، ختار
+            cands.add(stem + "ا")  # مش → مشا
+            if stem.endswith("ي"):
+                cands.add(stem[:-1] + "ا")  # مشي → مشا
+            if len(stem) == 2:
+                cands.add(stem[0] + "ا" + stem[1])  # قل → قال
+            if len(stem) == 3 and stem[1] in "وي":
+                cands.add(stem[0] + "ا" + stem[2])  # قول → قال، بيع → باع
+    return {c for c in cands if 2 <= len(c) <= 6}
+
+
+def _verbs_for_lemma(lemma: str) -> List[Verb]:
+    """Every (pattern, present stem) reading of a lemma that is not in the lexicon."""
+    verbs = []
+    for pat in PATTERNS:
+        if pat in ("irregular", "sound2"):  # sound2 conjugates exactly like sound
+            continue
+        if pat == "geminate" and len(lemma) != 2:
+            continue
+        if pat in ("sound", "sound2") and len(lemma) != 3:
+            continue
+        if pat == "hollow":
+            if len(lemma) != 3 or lemma[1] != "ا":
+                continue
+            for vowel in "ويا":
+                verbs.append(Verb(lemma, pat, lemma[0] + vowel + lemma[2], "", in_lexicon=False))
+            continue
+        if pat in ("defective", "defective_quad"):
+            if not lemma.endswith("ا"):
+                continue
+            for imperf in (lemma[:-1] + "ي", lemma):
+                verbs.append(Verb(lemma, pat, imperf, "", in_lexicon=False))
+            continue
+        if pat in ("quad", "hollow_quad") and len(lemma) < 4:
+            continue
+        verbs.append(Verb(lemma, pat, _default_imperf(lemma, pat), "", in_lexicon=False))
+    return verbs
+
+
+def guess_analyses(form: str) -> List[dict]:
+    """Rule-based analysis of a verb form whose verb is not in the lexicon.
+
+    Results are ranked: readings whose pattern matches :func:`guess_pattern`
+    come first. Each has ``in_lexicon=False`` and ``imperf`` (the present stem
+    that produced the match).
+    """
+    form = normalize(form)
+    negative = form.startswith("ما") and form.endswith("ش") and len(form) > 4
+    core = form[2:-1] if negative else form
+    lex = _load_lexicon()
+    results, seen = [], set()
+    for lemma in sorted(_candidate_lemmas(core)):
+        if lemma in lex:
+            continue  # lexicon verbs are handled by analyze()
+        for verb in _verbs_for_lemma(lemma):
+            for tense in TENSES:
+                if tense in ("future", "past_continuous"):
+                    continue  # two-word forms
+                persons = IMPERATIVE_PERSONS if tense == "imperative" else PERSONS
+                for person in persons:
+                    if conjugate_verb(verb, tense, person, negative) == form:
+                        key = (verb.lemma, verb.pattern, verb.imperf, tense, person)
+                        if key not in seen:
+                            seen.add(key)
+                            results.append(
+                                {"lemma": verb.lemma, "pattern": verb.pattern, "imperf": verb.imperf, "tense": tense,
+                                 "person": person, "negative": negative, "in_lexicon": False}
+                            )
+    def rank(r):
+        lemma = r["lemma"]
+        return (
+            r["pattern"] != guess_pattern(lemma),  # shape agrees with the pattern
+            lemma[:1] == "ك" and lemma[1:2] in ("ن", "ت", "ي"),  # a lemma rarely starts like a present form
+            lemma.endswith("و"),  # nor ends like a plural
+            len(lemma),  # fewer letters: affixes were stripped
+            r["imperf"] != _default_imperf(lemma, r["pattern"]),
+        )
+
+    results.sort(key=rank)
+    return results
